@@ -33,7 +33,7 @@ def process_data():
     # DEBUG: Check if the file even exists
     if not os.path.exists(filename):
         print(f"CRITICAL ERROR: {filename} does not exist!")
-        return pd.DataFrame() # Return empty
+        return pd.DataFrame(), None
 
     sentiment_df = pd.read_csv(filename, parse_dates=['date'])
     print(f"Read {len(sentiment_df)} rows from {filename}")
@@ -43,7 +43,7 @@ def process_data():
     
     if sentiment_df.empty:
         print("WARNING: sentiment_df is empty!")
-        return sentiment_df
+        return sentiment_df, None
 
 
     tickers = sentiment_df['ticker'].unique().tolist()
@@ -60,8 +60,39 @@ def process_data():
     merged_df = merged_df.sort_values(['ticker', 'date'])
     merged_df['close_price'] = merged_df.groupby('ticker')['close_price'].ffill()
 
-    #merged_df.to_csv('sentiment_signals.csv', index=False)
-    return merged_df
+    return merged_df, price_data
+
+def generate_price_csv(price_data):
+    opens  = price_data['Open'].stack().reset_index()
+    closes = price_data['Close'].stack().reset_index()
+    highs  = price_data['High'].stack().reset_index()
+    lows   = price_data['Low'].stack().reset_index()
+
+    opens.columns  = ['date', 'ticker', 'start_price']
+    closes.columns = ['date', 'ticker', 'end_price']
+    highs.columns  = ['date', 'ticker', 'high']
+    lows.columns   = ['date', 'ticker', 'low']
+
+    df = opens.merge(closes, on=['date', 'ticker'])
+    df = df.merge(highs,  on=['date', 'ticker'])
+    df = df.merge(lows,   on=['date', 'ticker'])
+
+    df['avg_price'] = ((df['high'] + df['low']) / 2).round(4)
+    df['start_price'] = df['start_price'].round(4)
+    df['end_price']   = df['end_price'].round(4)
+    df = df[['date', 'ticker', 'start_price', 'end_price', 'avg_price']]
+    df['date'] = df['date'].dt.strftime('%Y-%m-%d')
+
+    filename = 'ticker_prices.csv'
+    if pd.io.common.file_exists(filename):
+        existing = pd.read_csv(filename)
+        new_dates = set(df['date'].unique())
+        existing = existing[~existing['date'].isin(new_dates)]
+        df = pd.concat([existing, df], ignore_index=True)
+
+    df.to_csv(filename, index=False)
+    print(f"ticker_prices.csv updated with {len(df)} rows.")
+
 
 def generate_recommendations(df):
     periods = [
@@ -103,15 +134,19 @@ if __name__ == "__main__":
         print("MISSING: rolling_sentiment.csv not found!")
 
     print("CALLING: process_data()...")
-    raw_merged_df = process_data()
-    
+    raw_merged_df, price_data = process_data()
+
     print(f"RETURNED: raw_merged_df has {len(raw_merged_df)} rows")
-    
+
     print("CALLING: calculate_rolling_averages()...")
     final_df = calculate_rolling_averages(raw_merged_df)
-    
+
     print("SAVING: sentiment_signals.csv...")
     final_df.to_csv('sentiment_signals.csv', index=False)
+
+    print("CALLING: generate_price_csv()...")
+    if price_data is not None:
+        generate_price_csv(price_data)
 
     print("CALLING: generate_recommendations()...")
     generate_recommendations(final_df)
