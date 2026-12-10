@@ -110,10 +110,18 @@ if not daily_results:
 else:
     df = pd.DataFrame(daily_results)
     # Print out today's results
-    print("\n--- Daily Sentiment Summary ---")  
+    print("\n--- Daily Sentiment Summary ---")
     print(df)
-    # Save the results to the CSV
-    df.to_csv('rolling_sentiment.csv', mode='a', header=not pd.io.common.file_exists('rolling_sentiment.csv'), index=False)
+    # Deduplicate: remove any existing rows for today's date before appending
+    filename = 'rolling_sentiment.csv'
+    if pd.io.common.file_exists(filename):
+        existing = pd.read_csv(filename)
+        today = df['date'].iloc[0]
+        existing = existing[existing['date'] != today]
+        combined = pd.concat([existing, df], ignore_index=True)
+        combined.to_csv(filename, index=False)
+    else:
+        df.to_csv(filename, index=False)
 
 
 
