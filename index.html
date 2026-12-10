@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sentiment Viewer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f1117; color: #e0e0e0; min-height: 100vh; }
+    header { padding: 24px 32px 0; }
+    h1 { font-size: 1.4rem; font-weight: 600; color: #fff; }
+    h1 span { color: #4f8ef7; }
+    .controls { display: flex; gap: 12px; align-items: center; padding: 20px 32px; }
+    input {
+      background: #1e2130; border: 1px solid #2e3250; color: #fff;
+      padding: 10px 16px; border-radius: 8px; font-size: 1rem;
+      width: 180px; text-transform: uppercase; letter-spacing: 0.05em;
+      outline: none;
+    }
+    input:focus { border-color: #4f8ef7; }
+    input::placeholder { color: #555; text-transform: none; letter-spacing: normal; }
+    button {
+      background: #4f8ef7; color: #fff; border: none; padding: 10px 22px;
+      border-radius: 8px; font-size: 1rem; cursor: pointer; font-weight: 500;
+    }
+    button:hover { background: #3a7be0; }
+    #status { font-size: 0.85rem; color: #888; padding: 0 32px 8px; min-height: 20px; }
+    .chart-wrap { padding: 0 32px 32px; }
+    canvas { background: #1a1d2e; border-radius: 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 32px 0; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #aaa; }
+    .legend-dot { width: 24px; height: 3px; border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <header><h1>Sentiment <span>Viewer</span></h1></header>
+
+  <div class="controls">
+    <input id="tickerInput" type="text" placeholder="Enter ticker (e.g. AAPL)" maxlength="10" />
+    <button onclick="renderChart()">Show Chart</button>
+  </div>
+  <div id="status">Loading data…</div>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:#94a3b8"></div> Daily</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#f59e0b"></div> 3-Day Avg</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#10b981"></div> 10-Day Avg</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div> 30-Day Avg</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#a855f7"></div> 60-Day Avg</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#ef4444"></div> 90-Day Avg</div>
+  </div>
+
+  <div class="chart-wrap">
+    <canvas id="chart" height="420"></canvas>
+  </div>
+
+  <script>
+    const CSV_URL = 'https://raw.githubusercontent.com/aarondardik/sentimentAnalysis/main/sentiment_signals.csv';
+    let allData = [];
+    let chartInstance = null;
+
+    Papa.parse(CSV_URL, {
+      download: true,
+      header: true,
+      dynamicTyping: true,
+      complete: ({ data }) => {
+        allData = data.filter(r => r.ticker && r.date);
+        document.getElementById('status').textContent = `Loaded ${allData.length} rows. Enter a ticker above.`;
+      },
+      error: () => {
+        document.getElementById('status').textContent = 'Failed to load data. Check your internet connection.';
+      }
+    });
+
+    document.getElementById('tickerInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') renderChart();
+    });
+
+    function renderChart() {
+      const ticker = document.getElementById('tickerInput').value.trim().toUpperCase();
+      if (!ticker) return;
+
+      const rows = allData
+        .filter(r => r.ticker === ticker)
+        .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+      if (rows.length === 0) {
+        document.getElementById('status').textContent = `No data found for "${ticker}".`;
+        return;
+      }
+
+      document.getElementById('status').textContent = `Showing ${rows.length} days of data for ${ticker}.`;
+
+      const labels = rows.map(r => r.date);
+
+      const datasets = [
+        { label: 'Daily', data: rows.map(r => r.avg_sentiment), borderColor: '#94a3b8', backgroundColor: 'transparent', borderWidth: 1, pointRadius: 2, tension: 0.3 },
+        { label: '3-Day Avg', data: rows.map(r => r['3d_avg']), borderColor: '#f59e0b', backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: '10-Day Avg', data: rows.map(r => r['10d_avg']), borderColor: '#10b981', backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: '30-Day Avg', data: rows.map(r => r['30d_avg']), borderColor: '#3b82f6', backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: '60-Day Avg', data: rows.map(r => r['60d_avg']), borderColor: '#a855f7', backgroundColor: 'transparent', borderWidth: 2.5, pointRadius: 0, tension: 0.3 },
+        { label: '90-Day Avg', data: rows.map(r => r['90d_avg']), borderColor: '#ef4444', backgroundColor: 'transparent', borderWidth: 2.5, pointRadius: 0, tension: 0.3 },
+      ];
+
+      if (chartInstance) chartInstance.destroy();
+
+      chartInstance = new Chart(document.getElementById('chart'), {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#1e2130',
+              borderColor: '#2e3250',
+              borderWidth: 1,
+              titleColor: '#fff',
+              bodyColor: '#aaa',
+              callbacks: {
+                label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y?.toFixed(4) ?? 'N/A'}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: 'time',
+              time: { unit: 'month', tooltipFormat: 'MMM d, yyyy' },
+              grid: { color: '#1e2130' },
+              ticks: { color: '#666' }
+            },
+            y: {
+              grid: { color: '#222640' },
+              ticks: { color: '#666', callback: v => v.toFixed(2) },
+              title: { display: true, text: 'Sentiment Score', color: '#555' }
+            }
+          }
+        }
+      });
+    }
+  </script>
+</body>
+</html>
