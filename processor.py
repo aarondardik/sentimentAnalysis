@@ -63,6 +63,34 @@ def process_data():
     #merged_df.to_csv('sentiment_signals.csv', index=False)
     return merged_df
 
+def generate_recommendations(df):
+    periods = [
+        ('90d_avg', 'Ticker_90_Day', '90_Day_Highest'),
+        ('60d_avg', 'Ticker_60_Day', '60_Day_Highest'),
+        ('30d_avg', 'Ticker_30_Day', '30_Day_Highest'),
+        ('10d_avg', 'Ticker_10_Day', '10_Day_Highest'),
+        ('3d_avg',  'Ticker_3_Day',  '3_Day_Highest'),
+    ]
+
+    today = df['date'].max()
+    today_df = df[df['date'] == today]
+
+    row = {'date': today.strftime('%Y-%m-%d') if hasattr(today, 'strftime') else str(today)}
+
+    for avg_col, ticker_col, score_col in periods:
+        if avg_col in today_df.columns and not today_df[avg_col].isna().all():
+            idx = today_df[avg_col].idxmax()
+            row[ticker_col] = today_df.loc[idx, 'ticker']
+            row[score_col] = round(today_df.loc[idx, avg_col], 4)
+        else:
+            row[ticker_col] = None
+            row[score_col] = None
+
+    rec_df = pd.DataFrame([row])
+    rec_df.to_csv('recommendations.csv', mode='a', header=not pd.io.common.file_exists('recommendations.csv'), index=False)
+    print("Recommendations updated.")
+
+
 if __name__ == "__main__":
     print("--- ENTERING MAIN BLOCK ---")
     
@@ -84,6 +112,9 @@ if __name__ == "__main__":
     
     print("SAVING: sentiment_signals.csv...")
     final_df.to_csv('sentiment_signals.csv', index=False)
+
+    print("CALLING: generate_recommendations()...")
+    generate_recommendations(final_df)
     print("FINISHED: Process complete.")
 
 
